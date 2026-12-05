@@ -11,11 +11,6 @@ enum Signal: String {
     case hold
 }
 
-struct TickerPrice: Codable {
-    let symbol: String
-    let price: String
-}
-
 struct TradeLogEntry: Identifiable, Equatable {
     let id = UUID()
     let timestamp: Date

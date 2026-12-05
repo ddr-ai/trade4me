@@ -13,7 +13,9 @@
 		A10000000000000000000033 /* StrategyConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000023 /* StrategyConfig.swift */; };
 		A10000000000000000000034 /* PriceTrackerStrategy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* PriceTrackerStrategy.swift */; };
 		A10000000000000000000035 /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* KeychainHelper.swift */; };
-		A10000000000000000000036 /* BinanceClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* BinanceClient.swift */; };
+		A10000000000000000000081 /* GeminiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000080 /* GeminiClient.swift */; };
+		A10000000000000000000083 /* RiskManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000082 /* RiskManager.swift */; };
+		A10000000000000000000085 /* RiskManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000084 /* RiskManagerTests.swift */; };
 		A10000000000000000000037 /* TradingBot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* TradingBot.swift */; };
 		A10000000000000000000038 /* PriceTrackerStrategyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000029 /* PriceTrackerStrategyTests.swift */; };
 /* End PBXBuildFile section */
@@ -37,7 +39,9 @@
 		A10000000000000000000023 /* StrategyConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrategyConfig.swift; sourceTree = "<group>"; };
 		A10000000000000000000024 /* PriceTrackerStrategy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceTrackerStrategy.swift; sourceTree = "<group>"; };
 		A10000000000000000000025 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
-		A10000000000000000000026 /* BinanceClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinanceClient.swift; sourceTree = "<group>"; };
+		A10000000000000000000080 /* GeminiClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiClient.swift; sourceTree = "<group>"; };
+		A10000000000000000000082 /* RiskManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiskManager.swift; sourceTree = "<group>"; };
+		A10000000000000000000084 /* RiskManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiskManagerTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000027 /* TradingBot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TradingBot.swift; sourceTree = "<group>"; };
 		A10000000000000000000028 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000029 /* PriceTrackerStrategyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceTrackerStrategyTests.swift; sourceTree = "<group>"; };
@@ -88,8 +92,9 @@
 				A10000000000000000000023 /* StrategyConfig.swift */,
 				A10000000000000000000024 /* PriceTrackerStrategy.swift */,
 				A10000000000000000000025 /* KeychainHelper.swift */,
-				A10000000000000000000026 /* BinanceClient.swift */,
+				A10000000000000000000080 /* GeminiClient.swift */,
 				A10000000000000000000027 /* TradingBot.swift */,
+				A10000000000000000000082 /* RiskManager.swift */,
 				A10000000000000000000028 /* Info.plist */,
 			);
 			path = Trade4Me;
@@ -99,6 +104,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000029 /* PriceTrackerStrategyTests.swift */,
+				A10000000000000000000084 /* RiskManagerTests.swift */,
 			);
 			path = Trade4MeTests;
 			sourceTree = "<group>";
@@ -198,8 +204,9 @@
 				A10000000000000000000033 /* StrategyConfig.swift in Sources */,
 				A10000000000000000000034 /* PriceTrackerStrategy.swift in Sources */,
 				A10000000000000000000035 /* KeychainHelper.swift in Sources */,
-				A10000000000000000000036 /* BinanceClient.swift in Sources */,
+				A10000000000000000000081 /* GeminiClient.swift in Sources */,
 				A10000000000000000000037 /* TradingBot.swift in Sources */,
+				A10000000000000000000083 /* RiskManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -208,6 +215,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000038 /* PriceTrackerStrategyTests.swift in Sources */,
+				A10000000000000000000085 /* RiskManagerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
