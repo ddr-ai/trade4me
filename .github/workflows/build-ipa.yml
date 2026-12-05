@@ -1,0 +1,53 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run unit tests
+        run: |
+          xcodebuild test \
+            -project Trade4Me.xcodeproj \
+            -scheme Trade4Me \
+            -destination 'platform=iOS Simulator,name=iPhone 15' \
+            CODE_SIGNING_ALLOWED=NO
+
+  build-ipa:
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned archive
+        run: |
+          xcodebuild archive \
+            -project Trade4Me.xcodeproj \
+            -scheme Trade4Me \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Trade4Me.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R "$RUNNER_TEMP/Trade4Me.xcarchive/Products/Applications/Trade4Me.app" Payload/
+          cd Payload
+          zip -q -r "$RUNNER_TEMP/Trade4Me.ipa" .
+          cd ..
+          mv "$RUNNER_TEMP/Trade4Me.ipa" ./Trade4Me-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trade4Me-unsigned-ipa
+          path: Trade4Me-unsigned.ipa
+          retention-days: 30
