@@ -1,0 +1,398 @@
+/* Paper Trader PWA: live Alpaca chart + paper account dashboard. No build step. */
+(() => {
+  "use strict";
+  const TRADE = "https://paper-api.alpaca.markets";
+  const DATA = "https://data.alpaca.markets";
+  const WS = "wss://stream.data.alpaca.markets/v2/iex";
+  const TF_SEC = { "1Min": 60, "5Min": 300, "15Min": 900, "30Min": 1800, "1Hour": 3600, "4Hour": 14400, "1Day": 86400 };
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    symbol: localStorage.getItem("pt.symbol") || "SPY",
+    tf: localStorage.getItem("pt.tf") || "5Min",
+    bars: [],          // {time, open, high, low, close, volume} (time = ET wall-clock seconds)
+    ema20: [], ema50: [], atr: [], tr: [],
+    fills: [], trades: [],
+    ws: null, wsRetry: 0, loadToken: 0,
+  };
+
+  // ---------- keys ----------
+  const keys = () => ({ id: localStorage.getItem("pt.keyId") || "", secret: localStorage.getItem("pt.secret") || "" });
+  const hdrs = () => ({ "APCA-API-KEY-ID": keys().id, "APCA-API-SECRET-KEY": keys().secret });
+  async function api(base, path) {
+    const r = await fetch(base + path, { headers: hdrs() });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return r.json();
+  }
+
+  // ---------- New York time ----------
+  const nyFmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+  const offCache = new Map();
+  function nyOffsetSec(utcSec) { // seconds to add to UTC to get NY wall clock
+    const key = Math.floor(utcSec / 3600);
+    if (offCache.has(key)) return offCache.get(key);
+    const p = Object.fromEntries(nyFmt.formatToParts(new Date(key * 3600 * 1000)).map((x) => [x.type, Number(x.value)]));
+    const off = (Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) / 1000) - key * 3600;
+    offCache.set(key, off);
+    return off;
+  }
+  const parseTs = (iso) => Date.parse(iso.replace(/(\.\d{3})\d+/, "$1")) / 1000;
+  const toChartTime = (utcSec) => Math.floor(utcSec + nyOffsetSec(utcSec));
+  const nyToday = () => {
+    const p = Object.fromEntries(nyFmt.formatToParts(new Date()).map((x) => [x.type, x.value]));
+    return { y: +p.year, m: +p.month, d: +p.day, ymd: `${p.year}-${p.month}-${p.day}` };
+  };
+  function nyLocalToUtcIso(y, m, d, h, mi) {
+    const naive = Date.UTC(y, m - 1, d, h, mi) / 1000;
+    return new Date((naive - nyOffsetSec(naive)) * 1000).toISOString();
+  }
+  const fmtTime = (t) => { // chart time (NY wall clock) -> label
+    const d = new Date(t * 1000);
+    return d.toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  };
+  const money = (n) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // ---------- charts ----------
+  const LW = window.LightweightCharts;
+  const baseOpts = {
+    autoSize: true,
+    layout: { background: { color: "#0b0f14" }, textColor: "#8b98a5", fontSize: 11 },
+    grid: { vertLines: { color: "#141b24" }, horzLines: { color: "#141b24" } },
+    rightPriceScale: { borderColor: "#1f2833" },
+    timeScale: { borderColor: "#1f2833", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+    crosshair: { mode: LW.CrosshairMode.Normal },
+    localization: { timeFormatter: fmtTime },
+  };
+  const chart = LW.createChart($("chart"), baseOpts);
+  const candles = chart.addCandlestickSeries({
+    upColor: "#26a69a", downColor: "#ef5350", borderVisible: false, wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+  });
+  const volume = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  candles.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } });
+  const line = (color, w = 1.5) => chart.addLineSeries({ color, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  const ema20S = line("#f5c542"), ema50S = line("#b37bff");
+  const bbU = line("rgba(79,140,255,.7)", 1), bbL = line("rgba(79,140,255,.7)", 1);
+
+  const atrChart = LW.createChart($("atr"), { ...baseOpts, timeScale: { ...baseOpts.timeScale, visible: false } });
+  const atrS = atrChart.addLineSeries({ color: "#ff6b9a", lineWidth: 1.5, priceLineVisible: false });
+
+  let syncing = false;
+  const sync = (src, dst) => src.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+    if (syncing || !r) return; syncing = true; dst.timeScale().setVisibleLogicalRange(r); syncing = false;
+  });
+  sync(chart, atrChart); sync(atrChart, chart);
+
+  let orLines = [];
+
+  // ---------- indicators ----------
+  const A20 = 2 / 21, A50 = 2 / 51;
+  function computeAll() {
+    const b = state.bars, n = b.length;
+    state.ema20 = new Array(n); state.ema50 = new Array(n); state.tr = new Array(n); state.atr = new Array(n);
+    for (let i = 0; i < n; i++) computeAt(i);
+  }
+  function computeAt(i) {
+    const b = state.bars, c = b[i].close;
+    state.ema20[i] = i === 0 ? c : A20 * c + (1 - A20) * state.ema20[i - 1];
+    state.ema50[i] = i === 0 ? c : A50 * c + (1 - A50) * state.ema50[i - 1];
+    const pc = i ? b[i - 1].close : b[i].open;
+    state.tr[i] = Math.max(b[i].high - b[i].low, Math.abs(b[i].high - pc), Math.abs(b[i].low - pc));
+    if (i < 13) state.atr[i] = null;
+    else if (i === 13) { let s = 0; for (let k = 0; k <= 13; k++) s += state.tr[k]; state.atr[i] = s / 14; }
+    else state.atr[i] = (state.atr[i - 1] * 13 + state.tr[i]) / 14;
+  }
+  function bbAt(i) {
+    if (i < 19) return null;
+    let s = 0, s2 = 0;
+    for (let k = i - 19; k <= i; k++) { const c = state.bars[k].close; s += c; s2 += c * c; }
+    const m = s / 20, sd = Math.sqrt(Math.max(0, s2 / 20 - m * m));
+    return { u: m + 2 * sd, l: m - 2 * sd };
+  }
+  const volPoint = (b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? "rgba(38,166,154,.45)" : "rgba(239,83,80,.45)" });
+
+  function renderAll() {
+    const b = state.bars;
+    candles.setData(b);
+    volume.setData(b.map(volPoint));
+    ema20S.setData(b.map((x, i) => ({ time: x.time, value: state.ema20[i] })));
+    ema50S.setData(b.map((x, i) => ({ time: x.time, value: state.ema50[i] })));
+    const U = [], L = [];
+    b.forEach((x, i) => { const bb = bbAt(i); if (bb) { U.push({ time: x.time, value: bb.u }); L.push({ time: x.time, value: bb.l }); } else { U.push({ time: x.time }); L.push({ time: x.time }); } });
+    bbU.setData(U); bbL.setData(L);
+    atrS.setData(b.map((x, i) => (state.atr[i] == null ? { time: x.time } : { time: x.time, value: state.atr[i] })));
+    const n = b.length;
+    if (n) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 5 });
+    updateAtrLabel();
+    applyMarkers();
+  }
+  function renderLast() {
+    const i = state.bars.length - 1, x = state.bars[i];
+    computeAt(i);
+    candles.update(x); volume.update(volPoint(x));
+    ema20S.update({ time: x.time, value: state.ema20[i] });
+    ema50S.update({ time: x.time, value: state.ema50[i] });
+    const bb = bbAt(i);
+    bbU.update(bb ? { time: x.time, value: bb.u } : { time: x.time });
+    bbL.update(bb ? { time: x.time, value: bb.l } : { time: x.time });
+    atrS.update(state.atr[i] == null ? { time: x.time } : { time: x.time, value: state.atr[i] });
+    updateAtrLabel();
+  }
+  function updateAtrLabel() {
+    const a = state.atr[state.atr.length - 1], c = state.bars.at(-1)?.close;
+    $("atrVal").textContent = a ? `${a.toFixed(2)} (${((a / c) * 100).toFixed(2)}%)` : "--";
+  }
+
+  // ---------- history ----------
+  async function loadHistory() {
+    const token = ++state.loadToken;
+    $("loading").classList.remove("hide");
+    $("loading").textContent = "Loading a year of candles…";
+    const start = new Date(Date.now() - 365 * 86400 * 1000).toISOString();
+    const out = [];
+    let page = null, pages = 0;
+    try {
+      do {
+        const q = new URLSearchParams({ timeframe: state.tf, start, limit: "10000", feed: "iex", adjustment: "split", sort: "asc" });
+        if (page) q.set("page_token", page);
+        const r = await api(DATA, `/v2/stocks/${state.symbol}/bars?${q}`);
+        if (token !== state.loadToken) return;
+        for (const b of r.bars || []) {
+          out.push({ time: toChartTime(parseTs(b.t)), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
+        }
+        page = r.next_page_token; pages++;
+        $("loading").textContent = `Loading candles… ${out.length.toLocaleString()}`;
+      } while (page && pages < 40);
+    } catch (e) {
+      $("loading").textContent = keys().id ? `Couldn't load data: ${e.message}` : "Add your Alpaca paper keys in ⚙︎ settings.";
+      return;
+    }
+    // de-dupe / sort (DST edges)
+    out.sort((a, b) => a.time - b.time);
+    state.bars = out.filter((b, i) => i === 0 || b.time !== out[i - 1].time);
+    computeAll();
+    renderAll();
+    $("loading").classList.add("hide");
+    loadOpeningRange();
+  }
+
+  // ---------- live stream ----------
+  function connectWs() {
+    if (state.ws) { state.ws.onclose = null; state.ws.close(); }
+    if (!keys().id) return;
+    const ws = new WebSocket(WS);
+    state.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ action: "auth", key: keys().id, secret: keys().secret }));
+    ws.onmessage = (ev) => {
+      for (const m of JSON.parse(ev.data)) {
+        if (m.T === "success" && m.msg === "authenticated") {
+          ws.send(JSON.stringify({ action: "subscribe", trades: [state.symbol] }));
+          $("live").classList.add("on"); state.wsRetry = 0;
+        } else if (m.T === "t" && m.S === state.symbol) onTrade(m.p, m.s, parseTs(m.t));
+        else if (m.T === "error") console.warn("stream error", m);
+      }
+    };
+    ws.onclose = () => {
+      $("live").classList.remove("on");
+      const wait = Math.min(30000, 1000 * 2 ** state.wsRetry++);
+      setTimeout(connectWs, wait);
+    };
+  }
+
+  function onTrade(price, size, utcSec) {
+    $("last").textContent = price.toFixed(2);
+    const b = state.bars;
+    if (!b.length) return;
+    const t = toChartTime(utcSec), P = TF_SEC[state.tf], last = b[b.length - 1];
+    let bucket;
+    if (state.tf === "1Day") bucket = Math.floor(t / 86400) * 86400;
+    else bucket = t >= last.time ? last.time + Math.floor((t - last.time) / P) * P : -1;
+    if (bucket < last.time) return; // late print
+    if (bucket === last.time) {
+      last.high = Math.max(last.high, price); last.low = Math.min(last.low, price);
+      last.close = price; last.volume += size;
+    } else {
+      b.push({ time: bucket, open: price, high: price, low: price, close: price, volume: size });
+      state.ema20.push(0); state.ema50.push(0); state.tr.push(0); state.atr.push(null);
+    }
+    scheduleRender();
+  }
+  let raf = 0;
+  const scheduleRender = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderLast(); }); };
+
+  // ---------- opening range ----------
+  async function loadOpeningRange() {
+    orLines.forEach((l) => candles.removePriceLine(l)); orLines = [];
+    try {
+      const d = nyToday();
+      const start = nyLocalToUtcIso(d.y, d.m, d.d, 9, 30), end = nyLocalToUtcIso(d.y, d.m, d.d, 9, 45);
+      const r = await api(DATA, `/v2/stocks/${state.symbol}/bars?timeframe=1Min&feed=iex&start=${start}&end=${end}&limit=100`);
+      const bars = r.bars || [];
+      if (!bars.length) { $("orNow").textContent = "Today's range: forms 9:30–9:45 AM ET on market days."; return; }
+      const hi = Math.max(...bars.map((b) => b.h)), lo = Math.min(...bars.map((b) => b.l));
+      $("orNow").textContent = `Today's range: ${lo.toFixed(2)} – ${hi.toFixed(2)} · mid ${((hi + lo) / 2).toFixed(2)}`;
+      if (state.tf !== "1Day") {
+        const o = { color: "#ff9f43", lineWidth: 1, lineStyle: LW.LineStyle.Dashed, axisLabelVisible: true };
+        orLines.push(candles.createPriceLine({ ...o, price: hi, title: "OR high" }));
+        orLines.push(candles.createPriceLine({ ...o, price: lo, title: "OR low" }));
+      }
+    } catch { /* ignore */ }
+  }
+
+  // ---------- account, orders, trades ----------
+  async function refreshAccount() {
+    if (!keys().id) return;
+    try {
+      const [acct, positions, clock] = await Promise.all([api(TRADE, "/v2/account"), api(TRADE, "/v2/positions"), api(TRADE, "/v2/clock")]);
+      const eq = +acct.equity, pl = eq - +acct.last_equity;
+      $("equity").textContent = money(eq);
+      $("pl").textContent = (pl >= 0 ? "+" : "") + money(pl);
+      $("pl").className = "v " + (pl >= 0 ? "up" : "down");
+      $("bp").textContent = money(+acct.buying_power);
+      const p = positions.find((x) => x.symbol === state.symbol);
+      $("pos").textContent = p ? `${p.side === "long" ? "" : "-"}${Math.abs(+p.qty)} @ ${(+p.avg_entry_price).toFixed(2)}` : "Flat";
+      $("pos").className = "v " + (p ? (+p.unrealized_pl >= 0 ? "up" : "down") : "");
+      $("market").textContent = clock.is_open ? "Market open" : "Closed";
+      $("market").classList.toggle("open", clock.is_open);
+    } catch (e) { console.warn(e); }
+  }
+
+  async function refreshSnapshot() {
+    if (!keys().id) return;
+    try {
+      const s = await api(DATA, `/v2/stocks/${state.symbol}/snapshot?feed=iex`);
+      const last = s.latestTrade?.p ?? s.dailyBar?.c, prev = s.prevDailyBar?.c;
+      if (last) $("last").textContent = last.toFixed(2);
+      if (last && prev) {
+        const ch = last - prev, pct = (ch / prev) * 100;
+        $("change").textContent = `${ch >= 0 ? "+" : ""}${ch.toFixed(2)} (${pct.toFixed(2)}%)`;
+        $("change").className = ch >= 0 ? "up" : "down";
+      }
+    } catch { /* ignore */ }
+  }
+
+  async function refreshTrades() {
+    if (!keys().id) return;
+    try {
+      const after = new Date(Date.now() - 365 * 86400 * 1000).toISOString();
+      const orders = await api(TRADE, `/v2/orders?status=closed&symbols=${state.symbol}&limit=500&nested=true&direction=asc&after=${after}`);
+      const fills = [];
+      const walk = (o) => {
+        if (+o.filled_qty > 0 && o.filled_at) fills.push({ t: parseTs(o.filled_at), side: o.side, qty: +o.filled_qty, px: +o.filled_avg_price });
+        (o.legs || []).forEach(walk);
+      };
+      orders.forEach(walk);
+      fills.sort((a, b) => a.t - b.t);
+      // Pair fills into round trips by net position.
+      const trades = []; let pos = 0, cur = null;
+      for (const f of fills) {
+        const signed = f.side === "buy" ? f.qty : -f.qty;
+        if (pos === 0) cur = { dir: signed > 0 ? "long" : "short", entryT: f.t, qty: Math.abs(signed), cost: f.px * Math.abs(signed), exitVal: 0, exitQty: 0, exitT: null };
+        else if (Math.sign(signed) === Math.sign(pos)) { cur.qty += Math.abs(signed); cur.cost += f.px * Math.abs(signed); }
+        else { cur.exitQty += Math.abs(signed); cur.exitVal += f.px * Math.abs(signed); cur.exitT = f.t; }
+        pos += signed;
+        if (pos === 0 && cur) {
+          const entryPx = cur.cost / cur.qty, exitPx = cur.exitVal / cur.exitQty;
+          cur.entryPx = entryPx; cur.exitPx = exitPx;
+          cur.pnl = (cur.dir === "long" ? exitPx - entryPx : entryPx - exitPx) * cur.qty;
+          trades.push(cur); cur = null;
+        }
+      }
+      if (cur) { cur.entryPx = cur.cost / cur.qty; cur.open = true; trades.push(cur); }
+      state.trades = trades;
+      renderTrades(); applyMarkers();
+    } catch (e) { console.warn(e); }
+  }
+
+  function barTimeFor(utcSec) {
+    const t = toChartTime(utcSec), b = state.bars;
+    let lo = 0, hi = b.length - 1, ans = null;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (b[mid].time <= t) { ans = b[mid].time; lo = mid + 1; } else hi = mid - 1; }
+    return ans;
+  }
+
+  function applyMarkers() {
+    if (!state.bars.length) return;
+    const mk = [];
+    for (const tr of state.trades) {
+      const et = barTimeFor(tr.entryT);
+      if (et != null) mk.push({
+        time: et, position: tr.dir === "long" ? "belowBar" : "aboveBar",
+        color: tr.dir === "long" ? "#26a69a" : "#ef5350", shape: tr.dir === "long" ? "arrowUp" : "arrowDown",
+        text: `${tr.dir === "long" ? "BUY" : "SHORT"} ${tr.qty} @ ${tr.entryPx.toFixed(2)}`,
+      });
+      if (tr.exitT && !tr.open) {
+        const xt = barTimeFor(tr.exitT);
+        if (xt != null) mk.push({
+          time: xt, position: tr.dir === "long" ? "aboveBar" : "belowBar",
+          color: tr.pnl >= 0 ? "#4f8cff" : "#ff9f43", shape: "circle",
+          text: `EXIT ${tr.exitPx.toFixed(2)} (${tr.pnl >= 0 ? "+" : ""}${money(tr.pnl)})`,
+        });
+      }
+    }
+    mk.sort((a, b) => a.time - b.time);
+    candles.setMarkers(mk);
+  }
+
+  function renderTrades() {
+    const list = [...state.trades].reverse();
+    $("tradeCount").textContent = list.length ? `· ${list.length}` : "";
+    const closed = state.trades.filter((t) => !t.open);
+    const wins = closed.filter((t) => t.pnl > 0).length, total = closed.reduce((s, t) => s + t.pnl, 0);
+    if (!list.length) { $("trades").innerHTML = '<div class="muted pad">No trades yet. The bot trades 9:45–11:30 AM ET on market days.</div>'; return; }
+    const head = `<div class="trade"><span></span><span class="muted">Win rate ${closed.length ? Math.round((wins / closed.length) * 100) : 0}% · ${closed.length} closed</span><span class="pnl ${total >= 0 ? "up" : "down"}">${total >= 0 ? "+" : ""}${money(total)}</span></div>`;
+    $("trades").innerHTML = head + list.map((t, i) => {
+      const inT = fmtTime(toChartTime(t.entryT)), outT = t.open ? "open" : fmtTime(toChartTime(t.exitT));
+      const pnl = t.open ? '<span class="pnl muted">Open</span>' : `<span class="pnl ${t.pnl >= 0 ? "up" : "down"}">${t.pnl >= 0 ? "+" : ""}${money(t.pnl)}</span>`;
+      return `<div class="trade clickable" data-t="${t.entryT}">
+        <span class="side-tag ${t.dir}">${t.dir.toUpperCase()}</span>
+        <span>${t.qty} @ ${t.entryPx.toFixed(2)}${t.open ? "" : ` → ${t.exitPx.toFixed(2)}`}<div class="times">In ${inT} ET · Out ${outT}${t.open ? "" : " ET"}</div></span>
+        ${pnl}</div>`;
+    }).join("");
+  }
+
+  $("trades").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-t]"); if (!row) return;
+    const t = barTimeFor(+row.dataset.t); if (t == null) return;
+    const idx = state.bars.findIndex((b) => b.time === t);
+    chart.timeScale().setVisibleLogicalRange({ from: idx - 60, to: idx + 60 });
+  });
+
+  // ---------- UI ----------
+  function setTf(tf) {
+    state.tf = tf; localStorage.setItem("pt.tf", tf);
+    document.querySelectorAll("#tfs button").forEach((b) => b.classList.toggle("on", b.dataset.tf === tf));
+    loadHistory();
+  }
+  $("tfs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setTf(b.dataset.tf); });
+
+  $("symbol").value = state.symbol;
+  $("symbol").addEventListener("change", () => {
+    const s = $("symbol").value.trim().toUpperCase(); if (!s) return;
+    state.symbol = s; localStorage.setItem("pt.symbol", s);
+    loadHistory(); connectWs(); refreshAll();
+  });
+
+  $("settingsBtn").addEventListener("click", () => { $("keyId").value = keys().id; $("secret").value = keys().secret; $("settings").showModal(); });
+  $("saveKeys").addEventListener("click", () => {
+    localStorage.setItem("pt.keyId", $("keyId").value.trim());
+    localStorage.setItem("pt.secret", $("secret").value.trim());
+    loadHistory(); connectWs(); refreshAll();
+  });
+
+  function refreshAll() { refreshAccount(); refreshSnapshot(); refreshTrades(); }
+
+  // boot
+  document.querySelectorAll("#tfs button").forEach((b) => b.classList.toggle("on", b.dataset.tf === state.tf));
+  if (!keys().id) { $("loading").textContent = "Add your Alpaca paper keys in ⚙︎ settings."; setTimeout(() => $("settingsBtn").click(), 400); }
+  else { loadHistory(); connectWs(); refreshAll(); }
+  setInterval(refreshAccount, 15000);
+  setInterval(refreshSnapshot, 30000);
+  setInterval(() => { refreshTrades(); loadOpeningRange(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshAll(); if (!state.ws || state.ws.readyState > 1) connectWs(); } });
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();

@@ -1,0 +1,91 @@
+:root {
+  --bg: #0b0f14; --panel: #121821; --line: #1f2833; --text: #e6edf3; --muted: #8b98a5;
+  --up: #26a69a; --down: #ef5350; --accent: #4f8cff;
+  --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+button { font: inherit; color: inherit; }
+.muted { color: var(--muted); }
+.pad { padding: 12px; }
+
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: calc(10px + var(--safe-t)) 14px 10px; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; background: var(--bg); z-index: 5; }
+.brand { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.symbol { width: 84px; background: transparent; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--text); font-weight: 700; font-size: 18px; padding: 4px 8px; text-transform: uppercase; }
+.quote { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+#last { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.status { display: flex; align-items: center; gap: 10px; }
+.pill { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); }
+.pill.open { color: var(--up); border-color: var(--up); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #555; }
+.dot.on { background: var(--up); box-shadow: 0 0 8px var(--up); }
+.icon { background: none; border: 0; font-size: 20px; padding: 4px; cursor: pointer; }
+
+.timeframes { display: flex; gap: 6px; padding: 8px 14px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+.timeframes::-webkit-scrollbar { display: none; }
+.timeframes button { flex: 0 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 12px; cursor: pointer; min-width: 46px; }
+.timeframes button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+.layout { display: grid; grid-template-columns: 1fr; gap: 0; padding-bottom: var(--safe-b); }
+.charts { position: relative; padding: 6px 6px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 8px; font-size: 11px; color: var(--muted); }
+.lg::before { content: ""; display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
+.ema20::before { background: #f5c542; } .ema50::before { background: #b37bff; }
+.bb::before { background: #4f8cff; } .vol::before { background: #3b4754; height: 8px; }
+.or::before { background: #ff9f43; }
+.chart { height: 52vh; min-height: 300px; }
+.atr { height: 110px; }
+.subhead { display: flex; justify-content: space-between; padding: 6px 8px 0; font-size: 12px; color: var(--muted); }
+.loading { position: absolute; inset: 40px 0 auto 0; text-align: center; color: var(--muted); pointer-events: none; }
+.loading.hide { display: none; }
+
+.side { padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.card .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.card .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.up { color: var(--up); } .down { color: var(--down); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.panel-h { padding: 10px 12px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.strategy, .or-now { padding: 10px 12px; color: var(--muted); font-size: 13px; }
+.or-now { color: var(--text); border-top: 1px solid var(--line); }
+.trades { max-height: 380px; overflow-y: auto; }
+.trade { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.trade:last-child { border-bottom: 0; }
+.trade .side-tag { font-weight: 700; font-size: 11px; padding: 2px 6px; border-radius: 6px; align-self: start; }
+.side-tag.long { background: rgba(38,166,154,.15); color: var(--up); }
+.side-tag.short { background: rgba(239,83,80,.15); color: var(--down); }
+.trade .times { color: var(--muted); font-size: 12px; }
+.trade .pnl { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.trade.clickable { cursor: pointer; }
+
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); width: min(92vw, 420px); padding: 0; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+.settings { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.settings h2 { margin: 0; font-size: 18px; }
+.settings p { margin: 0; font-size: 13px; }
+.settings label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.settings input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 10px; font-size: 15px; }
+.row { display: flex; justify-content: flex-end; gap: 8px; }
+.primary { background: var(--accent); border: 0; border-radius: 8px; padding: 9px 16px; color: #fff; font-weight: 600; }
+.ghost { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 9px 16px; }
+
+/* Tablet & landscape: chart left, panels right */
+@media (min-width: 820px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 340px; height: calc(100vh - 104px - var(--safe-t)); }
+  .charts { display: flex; flex-direction: column; min-height: 0; }
+  .chart { flex: 1; height: auto; min-height: 0; }
+  .atr { height: 130px; }
+  .side { border-left: 1px solid var(--line); overflow-y: auto; }
+  .trades { max-height: none; }
+}
+@media (min-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr) 380px; } }
+/* Phone landscape: give the chart the screen */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 819px) {
+  .chart { height: 70vh; }
+}

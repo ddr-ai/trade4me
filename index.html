@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PaperTrader" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <title>Paper Trader</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <input id="symbol" class="symbol" value="SPY" maxlength="8" autocomplete="off" spellcheck="false" aria-label="Symbol" />
+      <div class="quote">
+        <span id="last">--</span>
+        <span id="change" class="muted">--</span>
+      </div>
+    </div>
+    <div class="status">
+      <span id="market" class="pill">--</span>
+      <span id="live" class="dot" title="Live feed"></span>
+      <button id="settingsBtn" class="icon" aria-label="Settings">⚙︎</button>
+    </div>
+  </header>
+
+  <nav class="timeframes" id="tfs" aria-label="Candle timeframe">
+    <button data-tf="1Min">1m</button>
+    <button data-tf="5Min" class="on">5m</button>
+    <button data-tf="15Min">15m</button>
+    <button data-tf="30Min">30m</button>
+    <button data-tf="1Hour">1h</button>
+    <button data-tf="4Hour">4h</button>
+    <button data-tf="1Day">1D</button>
+  </nav>
+
+  <main class="layout">
+    <section class="charts">
+      <div class="legend" id="legend">
+        <span class="lg ema20">EMA 20</span>
+        <span class="lg ema50">EMA 50</span>
+        <span class="lg bb">Bollinger 20,2</span>
+        <span class="lg vol">Volume</span>
+        <span class="lg or">Opening range</span>
+      </div>
+      <div id="chart" class="chart"></div>
+      <div class="subhead"><span>Volatility · ATR 14</span><span id="atrVal" class="muted">--</span></div>
+      <div id="atr" class="atr"></div>
+      <div id="loading" class="loading">Loading a year of candles…</div>
+    </section>
+
+    <aside class="side">
+      <div class="cards">
+        <div class="card"><div class="k">Equity</div><div class="v" id="equity">--</div></div>
+        <div class="card"><div class="k">Today P/L</div><div class="v" id="pl">--</div></div>
+        <div class="card"><div class="k">Buying power</div><div class="v" id="bp">--</div></div>
+        <div class="card"><div class="k">Position</div><div class="v" id="pos">--</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h">Strategy · Opening Range Breakout</div>
+        <div class="strategy" id="strategy">
+          Range: first 15 min (9:30–9:45 ET). Entry window 9:45–11:30 ET. Stop at range midpoint, target 2× risk. Flat by 3:50 PM ET. Mon–Fri.
+        </div>
+        <div class="or-now" id="orNow">Today's range: --</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h">Trades <span class="muted" id="tradeCount"></span></div>
+        <div class="trades" id="trades"><div class="muted pad">No trades yet.</div></div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" class="settings">
+      <h2>Alpaca paper keys</h2>
+      <p class="muted">Stored only on this device. Use your <b>paper</b> account keys from app.alpaca.markets.</p>
+      <label>API Key ID<input id="keyId" autocomplete="off" spellcheck="false" /></label>
+      <label>Secret Key<input id="secret" type="password" autocomplete="off" /></label>
+      <div class="row">
+        <button value="cancel" class="ghost">Cancel</button>
+        <button id="saveKeys" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="vendor/lightweight-charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
