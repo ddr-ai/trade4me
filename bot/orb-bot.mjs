@@ -113,7 +113,9 @@ async function main() {
   const equity = Number(acct.equity);
   const bp = Number(acct.buying_power);
   let qty = Math.floor((equity * RISK_PCT) / risk);
-  const maxAffordable = Math.floor((bp * 0.95) / price);
+  // No leverage: cap the position at the smaller of equity and every buying-power figure Alpaca reports.
+  const cap = Math.min(equity, bp, Number(acct.regt_buying_power) || bp, Number(acct.daytrading_buying_power) || bp);
+  const maxAffordable = Math.floor((cap * 0.95) / price);
   qty = Math.min(Math.max(qty, 1), maxAffordable);
   if (qty < 1) { console.log("Not enough buying power for 1 share."); return; }
 
