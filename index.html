@@ -78,8 +78,10 @@
 
   <dialog id="settings">
     <form method="dialog" class="settings">
-      <h2>Alpaca paper keys</h2>
-      <p class="muted">Stored only on this device. Use your <b>paper</b> account keys from app.alpaca.markets.</p>
+      <h2>Connection</h2>
+      <p class="muted">Best: paste your proxy URL. The keys stay in the Cloudflare Worker, never on this phone.</p>
+      <label>Proxy URL<input id="proxyUrl" autocomplete="off" spellcheck="false" placeholder="https://trade4me-proxy.….workers.dev" /></label>
+      <p class="muted">Or, without a proxy, your <b>paper</b> keys (stored only on this device):</p>
       <label>API Key ID<input id="keyId" autocomplete="off" spellcheck="false" /></label>
       <label>Secret Key<input id="secret" type="password" autocomplete="off" /></label>
       <div class="row">

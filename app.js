@@ -17,10 +17,15 @@
   };
 
   // ---------- keys ----------
+  // A proxy URL (Cloudflare Worker that holds the keys) wins over keys on the device.
+  const proxy = () => (localStorage.getItem("pt.proxy") || "").replace(/\/+$/, "");
   const keys = () => ({ id: localStorage.getItem("pt.keyId") || "", secret: localStorage.getItem("pt.secret") || "" });
+  const ready = () => !!(proxy() || keys().id);
   const hdrs = () => ({ "APCA-API-KEY-ID": keys().id, "APCA-API-SECRET-KEY": keys().secret });
   async function api(base, path) {
-    const r = await fetch(base + path, { headers: hdrs() });
+    const r = proxy()
+      ? await fetch(proxy() + (base === TRADE ? "/trade" : "/data") + path)
+      : await fetch(base + path, { headers: hdrs() });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
     return r.json();
   }
@@ -167,7 +172,7 @@
         $("loading").textContent = `Loading candles… ${out.length.toLocaleString()}`;
       } while (page && pages < 40);
     } catch (e) {
-      $("loading").textContent = keys().id ? `Couldn't load data: ${e.message}` : "Add your Alpaca paper keys in ⚙︎ settings.";
+      $("loading").textContent = ready() ? `Couldn't load data: ${e.message}` : "Add your proxy URL or paper keys in ⚙︎ settings.";
       return;
     }
     // de-dupe / sort (DST edges)
@@ -182,10 +187,11 @@
   // ---------- live stream ----------
   function connectWs() {
     if (state.ws) { state.ws.onclose = null; state.ws.close(); }
-    if (!keys().id) return;
-    const ws = new WebSocket(WS);
+    if (!ready()) return;
+    const viaProxy = !!proxy();
+    const ws = new WebSocket(viaProxy ? proxy().replace(/^http/, "ws") + "/stream" : WS);
     state.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ action: "auth", key: keys().id, secret: keys().secret }));
+    ws.onopen = () => { if (!viaProxy) ws.send(JSON.stringify({ action: "auth", key: keys().id, secret: keys().secret })); };
     ws.onmessage = (ev) => {
       for (const m of JSON.parse(ev.data)) {
         if (m.T === "success" && m.msg === "authenticated") {
@@ -244,7 +250,7 @@
 
   // ---------- account, orders, trades ----------
   async function refreshAccount() {
-    if (!keys().id) return;
+    if (!ready()) return;
     try {
       const [acct, positions, clock] = await Promise.all([api(TRADE, "/v2/account"), api(TRADE, "/v2/positions"), api(TRADE, "/v2/clock")]);
       const eq = +acct.equity, pl = eq - +acct.last_equity;
@@ -261,7 +267,7 @@
   }
 
   async function refreshSnapshot() {
-    if (!keys().id) return;
+    if (!ready()) return;
     try {
       const s = await api(DATA, `/v2/stocks/${state.symbol}/snapshot?feed=iex`);
       const last = s.latestTrade?.p ?? s.dailyBar?.c, prev = s.prevDailyBar?.c;
@@ -275,7 +281,7 @@
   }
 
   async function refreshTrades() {
-    if (!keys().id) return;
+    if (!ready()) return;
     try {
       const after = new Date(Date.now() - 365 * 86400 * 1000).toISOString();
       const orders = await api(TRADE, `/v2/orders?status=closed&symbols=${state.symbol}&limit=500&nested=true&direction=asc&after=${after}`);
@@ -376,8 +382,9 @@
     loadHistory(); connectWs(); refreshAll();
   });
 
-  $("settingsBtn").addEventListener("click", () => { $("keyId").value = keys().id; $("secret").value = keys().secret; $("settings").showModal(); });
+  $("settingsBtn").addEventListener("click", () => { $("proxyUrl").value = proxy(); $("keyId").value = keys().id; $("secret").value = keys().secret; $("settings").showModal(); });
   $("saveKeys").addEventListener("click", () => {
+    localStorage.setItem("pt.proxy", $("proxyUrl").value.trim());
     localStorage.setItem("pt.keyId", $("keyId").value.trim());
     localStorage.setItem("pt.secret", $("secret").value.trim());
     loadHistory(); connectWs(); refreshAll();
@@ -387,7 +394,7 @@
 
   // boot
   document.querySelectorAll("#tfs button").forEach((b) => b.classList.toggle("on", b.dataset.tf === state.tf));
-  if (!keys().id) { $("loading").textContent = "Add your Alpaca paper keys in ⚙︎ settings."; setTimeout(() => $("settingsBtn").click(), 400); }
+  if (!ready()) { $("loading").textContent = "Add your proxy URL or paper keys in ⚙︎ settings."; setTimeout(() => $("settingsBtn").click(), 400); }
   else { loadHistory(); connectWs(); refreshAll(); }
   setInterval(refreshAccount, 15000);
   setInterval(refreshSnapshot, 30000);
