@@ -4,6 +4,7 @@ on:
   schedule:
     # Every 5 minutes, Mon-Fri, 13:00-21:59 UTC (covers 9:30 AM - 4 PM ET in both EST and EDT).
     # The bot checks Alpaca's market clock itself, so holidays and off-hours are skipped.
+    # Schedule re-registered Dec 29, 2026.
     - cron: "*/5 13-21 * * 1-5"
   workflow_dispatch: {}
 
