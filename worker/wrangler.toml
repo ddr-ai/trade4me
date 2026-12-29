@@ -4,3 +4,6 @@ compatibility_date = "2026-12-01"
 
 [vars]
 ALLOWED_ORIGIN = "https://ddr-ai.github.io"
+
+[triggers]
+crons = ["*/5 13-21 * * 1-5"]

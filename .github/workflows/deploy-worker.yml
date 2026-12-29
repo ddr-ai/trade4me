@@ -22,8 +22,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::Add the CLOUDFLARE_API_TOKEN repo secret first"; exit 1; fi
           npx --yes wrangler@4 deploy
           printf '%s' "$APCA_API_KEY_ID" | npx --yes wrangler@4 secret put APCA_API_KEY_ID
           printf '%s' "$APCA_API_SECRET_KEY" | npx --yes wrangler@4 secret put APCA_API_SECRET_KEY
+          if [ -n "$GH_DISPATCH_TOKEN" ]; then printf '%s' "$GH_DISPATCH_TOKEN" | npx --yes wrangler@4 secret put GH_DISPATCH_TOKEN; fi

@@ -16,7 +16,29 @@ function cors(env, req) {
   return ok ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET", "Vary": "Origin" } : { "Vary": "Origin" };
 }
 
+// Cron trigger: dispatch the ORB bot workflow every 5 min during market hours (GitHub's own schedule is unreliable).
+function etMinutes(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", weekday: "short", hour: "2-digit", minute: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { wd: p.weekday, min: Number(p.hour) * 60 + Number(p.minute) };
+}
+async function dispatchBot(env) {
+  const r = await fetch("https://api.github.com/repos/ddr-ai/trade4me/actions/workflows/bot.yml/dispatches", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "trade4me-proxy", "X-GitHub-Api-Version": "2022-11-28" },
+    body: JSON.stringify({ ref: "main" }),
+  });
+  return r.status;
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    const { wd, min } = etMinutes(new Date(event.scheduledTime));
+    if (wd === "Sat" || wd === "Sun") return;
+    if (min < 9 * 60 + 25 || min > 16 * 60 + 5) return; // bot itself skips holidays via Alpaca's clock
+    const status = await dispatchBot(env);
+    console.log(`dispatch bot.yml -> ${status}`);
+  },
+
   async fetch(req, env) {
     const url = new URL(req.url);
     const h = cors(env, req);
