@@ -542,9 +542,11 @@
     if (!ready()) return;
     try {
       const n = await req("/av/context");
+      n.note = n.note || n.rsi?.note;
       const rsi = Object.entries(n.rsi || {}).map(([s, r]) => `<span class="muted">${s} RSI 14 (daily)</span><span>${r.value.toFixed(1)} ${r.value >= 70 ? "· overbought" : r.value <= 30 ? "· oversold" : ""}<span class="muted"> · ${r.date}</span></span>`).join("");
       const act = (n.active || []).map((x) => `${x.ticker} ${x.change}`).join(" · ");
       $("news").innerHTML = (rsi ? `<div class="an-grid">${rsi}</div>` : "") + (act ? `<div><span class="muted">Most active:</span> ${act}</div>` : "") +
+        (!rsi && !act ? `<div class="muted">${n.note || "Alpha Vantage data loads after its daily limit resets."}</div>` : "") +
         `<div class="muted small">Context only; the bot trades on Alpaca 5-minute bars.</div>`;
     } catch (e) { $("news").innerHTML = `<div class="muted pad">Market context unavailable.</div>`; }
   }

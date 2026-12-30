@@ -63,6 +63,7 @@ async function alphaVantage(env, params, ttlSec) {
   const key = "av:" + new URLSearchParams(params).toString();
   const hit = await env.STATE.get(key, "json");
   if (hit && Date.now() - hit.at < ttlSec * 1000) return hit.body;
+  if (await env.STATE.get("avblock")) return hit ? hit.body : { note: "Alpha Vantage daily limit reached; back later." };
   const day = new Date().toISOString().slice(0, 10), countKey = "avcount:" + day;
   const used = Number((await env.STATE.get(countKey)) || 0);
   if (used >= 20) return hit ? hit.body : { note: "Alpha Vantage daily budget used; try tomorrow." };
@@ -70,7 +71,10 @@ async function alphaVantage(env, params, ttlSec) {
   const r = await fetch("https://www.alphavantage.co/query?" + new URLSearchParams({ ...params, apikey: env.ALPHAVANTAGE_API_KEY }));
   const body = await r.json();
   await env.STATE.put(countKey, String(used + 1), { expirationTtl: 172800 });
-  if (body.Information || body.Note) return hit ? hit.body : { note: "Alpha Vantage is rate limiting; showing nothing new." };
+  if (body.Information || body.Note) {
+    if (/per day|daily/i.test(body.Information || body.Note || "")) await env.STATE.put("avblock", "1", { expirationTtl: 3 * 3600 });
+    return hit ? hit.body : { note: "Alpha Vantage is rate limiting; showing nothing new." };
+  }
   await env.STATE.put(key, JSON.stringify({ at: Date.now(), body }));
   return body;
 }
@@ -86,6 +90,7 @@ async function marketContext(env) {
   const m = await alphaVantage(env, { function: "TOP_GAINERS_LOSERS" }, 6 * 3600);
   out.active = (m.most_actively_traded || []).slice(0, 5).map((x) => ({ ticker: x.ticker, price: Number(x.price), change: x.change_percentage }));
   out.asOf = m.last_updated || null;
+  if (!Object.keys(out.rsi).length && !out.active.length) out.note = m.note || "Alpha Vantage daily limit reached; back later.";
   return out;
 }
 
