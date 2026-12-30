@@ -66,6 +66,7 @@ async function alphaVantage(env, params, ttlSec) {
   const day = new Date().toISOString().slice(0, 10), countKey = "avcount:" + day;
   const used = Number((await env.STATE.get(countKey)) || 0);
   if (used >= 20) return hit ? hit.body : { note: "Alpha Vantage daily budget used; try tomorrow." };
+  await new Promise((r) => setTimeout(r, 1200)); // free tier: max 1 request per second
   const r = await fetch("https://www.alphavantage.co/query?" + new URLSearchParams({ ...params, apikey: env.ALPHAVANTAGE_API_KEY }));
   const body = await r.json();
   await env.STATE.put(countKey, String(used + 1), { expirationTtl: 172800 });

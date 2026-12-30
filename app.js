@@ -335,10 +335,11 @@
       state.clock = clock; renderAnalysis();
       $("market").textContent = clock.is_open ? "Market open" : "Closed";
       $("market").classList.toggle("open", clock.is_open);
-      $("acctNote")?.remove();
+      state.liveOff = false;
     } catch (e) {
       console.warn(e);
       if (state.mode === "live" && /404/.test(e.message)) {
+        state.liveOff = true;
         ["equity", "pl", "bp"].forEach((id) => ($(id).textContent = "--"));
         state.positions = []; state.openOrders = []; renderOpen();
         $("openView").innerHTML = '<div class="muted pad">Live mode is off. Add your own Alpaca live keys as repo secrets and set LIVE_TRADING_ENABLED, then the bot unlocks Live only after the paper forward test passes.</div>';
@@ -505,7 +506,7 @@
   $("modeBtn").addEventListener("click", () => {
     const next = state.mode === "live" ? "paper" : "live";
     if (next === "live" && !confirm("Show your LIVE Alpaca account (real money)? Viewing only; trading stays gated.")) return;
-    state.mode = next; localStorage.setItem("dt.mode", next); renderMode(); refreshAll();
+    state.mode = next; state.liveOff = false; localStorage.setItem("dt.mode", next); renderMode(); refreshAll();
   });
 
   // ---------- backtest ----------
@@ -558,6 +559,7 @@
     const cur = pos.find((x) => x.symbol === state.symbol);
     if (cur) { const L = livePos(cur); $("pos").textContent = `${L.qty} @ ${L.avg.toFixed(2)}`; $("pos").className = "v " + (L.upl >= 0 ? "up" : "down"); }
     else { $("pos").textContent = "Flat"; $("pos").className = "v"; }
+    if (state.mode === "live" && state.liveOff) { $("openView").innerHTML = '<div class="muted pad">Live mode is off. Add your own Alpaca live keys as repo secrets and set LIVE_TRADING_ENABLED, then the bot unlocks Live only after the paper forward test passes.</div>'; return; }
     if (!pos.length && !ords.length) { $("openView").innerHTML = '<div class="muted pad">No open positions or orders. The bot is flat.</div>'; return; }
     let total = 0;
     const pRows = pos.map((p) => {
