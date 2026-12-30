@@ -1,100 +1,44 @@
-# trade4me
+# Paper Trader
 
-An iOS app that runs an automated crypto trading bot on your device, 24/7.
-It uses a Coinrule-style **Price Tracker** strategy and ships as an unsigned
-`.ipa` you can sign yourself (e.g. with esign) and sideload.
+A phone- and tablet-friendly PWA that shows live market data from Alpaca and a bot that paper-trades an
+**Opening Range Breakout** strategy with fake money on real-time quotes, Monday to Friday.
 
-> **Risk warning:** automated trading can and does lose money. This software
-> is provided as-is, without warranty, and is not financial advice. Start on
-> the Gemini **sandbox in paper mode**, and only ever enable live trading
-> with funds you can afford to lose completely.
+## What you get
+- Live candlestick chart with volume, EMA 20/50 trend lines, Bollinger Bands, and an ATR(14) volatility pane
+- One year of history, candles from 1 minute to 1 day, updating live from Alpaca's real-time IEX feed
+- Today's opening range drawn on the chart
+- Every trade marked on the chart: entry arrow (buy/short) and exit dot with P/L
+- Trade list with entry/exit times (ET), win rate and total P/L; tap a trade to jump to it
+- Account cards: equity, today's P/L, buying power, open position
+- Installable (Add to Home Screen), dark UI, chart-left/panels-right layout on tablets
 
-## Exchange: legal for New York residents, free to connect
+## Strategy (bot/orb-bot.mjs)
+1. Opening range = high/low from 9:30 to 9:45 AM ET.
+2. 9:45 to 11:30 AM ET: price above the range buys, below it shorts. One trade a day.
+3. Bracket order: stop at the range midpoint, target at 2x the risk.
+4. Everything is closed at 3:50 PM ET.
+5. Size risks 1% of equity per trade (at least 1 share if affordable).
 
-The bot trades on **Gemini** (`api.gemini.com`). Gemini Trust Company, LLC is
-chartered by the New York State Department of Financial Services (NYDFS) as a
-limited purpose trust company and is available in **all 50 states, including
-New York**. The API is free to use; you create an API key + secret in your own
-Gemini account and enter them in the app (stored only in the iOS Keychain —
-never committed). A **sandbox** (`api.sandbox.gemini.com`) is used by default
-for safe testing.
+No strategy wins every trade. Paper results also skip slippage and fees, so treat them as a test.
 
-Note: Binance/Binance.US and Kraken do **not** serve New York residents (no
-BitLicense / NY charter), so they are not usable from NY. Coinbase (BitLicense
-since 2017) is the other major NY-legal option if you prefer it.
+## Setup (about 10 minutes)
+1. **Alpaca paper account**: sign up free at https://app.alpaca.markets, open your Paper account, and
+   generate API keys (Key ID + Secret). Optional: create a new paper account with a small balance like $500
+   to match your real capital.
+2. **GitHub repo**: create a new repo (e.g. `paper-trader`) and upload every file in this folder,
+   including the hidden `.github` folder.
+3. **Bot secrets**: repo → Settings → Secrets and variables → Actions → New repository secret:
+   - `APCA_API_KEY_ID` = your paper Key ID
+   - `APCA_API_SECRET_KEY` = your paper Secret
+   Optional variables (Variables tab): `SYMBOL` (default SPY), `RISK_PCT` (default 0.01).
+4. **Turn on the bot**: Actions tab → enable workflows. It runs every 5 minutes on weekdays during market
+   hours. Use "Run workflow" to test it any time.
+5. **Host the app**: repo → Settings → Pages → Deploy from branch → `main` / root. Your app lives at
+   `https://<your-username>.github.io/paper-trader/`.
+6. **Install it**: open that link in Safari → Share → Add to Home Screen. Open it, tap ⚙︎, paste the same
+   paper keys. They stay on your device only.
 
-## Strategy — Price Tracker (Coinrule-style)
-
-`Trade4Me/Strategy/PriceTrackerStrategy.swift` trails the highest price seen
-over a rolling lookback window as its reference:
-
-- **Buy** when the price dips a configured % below the reference.
-- **Sell** while holding when price hits take-profit % above entry, or
-  stop-loss % below entry.
-- After each sell the bot is flat again and waits for the next dip — so it
-  cycles through **multiple buy/sell profit-taking rounds throughout the
-  day**, like Coinrule's price-tracker rules.
-
-## Risk guardrails ("never below zero")
-
-`Trade4Me/Risk/RiskManager.swift` enforces, on every tick:
-
-- **Spot only** — no margin, leverage, or derivatives, so a negative balance
-  is impossible by construction.
-- **Balance checks before every order** — buys are clamped to
-  `available quote − reserve`; sells can never exceed the held base balance.
-- **USD reserve** — a configurable amount the bot never trades into.
-- **Max single trade** — hard cap on each order.
-- **One position at a time** — no stacking exposure.
-- **Daily loss limit** — bot halts for the day when realized losses exceed
-  the limit.
-- **Daily profit target (optional)** — bot halts once the day's realized
-  profit target is reached, locking in gains.
-
-These guarantee the *account balance* can't go below zero, but market moves
-can still reduce its value — that's why paper/sandbox testing comes first.
-
-## Project layout
-
-```
-Trade4Me/                  iOS app (SwiftUI)
-  Exchange/GeminiClient.swift     public prices + HMAC-SHA384 signed orders/balances
-  Exchange/KeychainHelper.swift   credential storage
-  Strategy/                       pure, unit-tested Price Tracker logic
-  Risk/RiskManager.swift          guardrails (balance clamps, daily limits)
-  Bot/TradingBot.swift            polling loop, paper/live execution
-Trade4MeTests/             XCTest suites for strategy + risk manager
-.github/workflows/build-ipa.yml  CI: unit tests + unsigned IPA artifact
-```
-
-## Build the IPA (GitHub Actions)
-
-1. Push to `main`, open a PR, or trigger the **Build IPA** workflow manually
-   (*Actions → Build IPA → Run workflow*).
-2. The `test` job runs the unit tests on a macOS runner.
-3. The `build-ipa` job archives the app with `CODE_SIGNING_ALLOWED=NO`,
-   packages `Trade4Me-unsigned.ipa`, and uploads it as the
-   `Trade4Me-unsigned-ipa` artifact.
-
-## Sign and sideload
-
-1. Download the `Trade4Me-unsigned-ipa` artifact from the workflow run.
-2. On your iPhone, open **esign**, import the `.ipa`, and sign it with a
-   certificate.
-3. Install the signed app (esign installs it directly, or use your usual
-   sideload flow). Re-sign about every 7 days when the certificate expires.
-
-## Configure the bot
-
-1. Create a Gemini account and an API key/secret (sandbox first:
-   <https://exchange.sandbox.gemini.com>).
-2. In the app, paste the key/secret and tap **Save credentials** (Keychain).
-3. Set the symbol (e.g. `BTCUSD`), poll interval, dip %, take-profit %,
-   stop-loss %, trade amount, and the risk guardrails.
-4. Keep **sandbox + paper mode** on while testing, then enable live mode only
-   when ready.
-
-## Local development
-
-Open `Trade4Me.xcodeproj` in Xcode 15+, run the `Trade4Me` scheme on an iOS
-17+ simulator or device, and run `Trade4MeTests` for the tests.
+## Notes
+- Free Alpaca data is the IEX feed, so volume is IEX volume (a slice of the whole market); prices track the market closely.
+- GitHub's scheduler can run a few minutes late; the bot's bracket orders protect each trade between runs.
+- Keys in the app are stored in your browser's local storage. Only use paper keys here.

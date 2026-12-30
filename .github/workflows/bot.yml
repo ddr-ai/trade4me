@@ -1,0 +1,26 @@
+name: ORB paper bot
+
+on:
+  # Triggered every 5 min in market hours by the trade4me-proxy Cloudflare Worker cron (GitHub's own schedule never fired).
+  workflow_dispatch: {}
+
+concurrency:
+  group: orb-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run bot
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          SYMBOL: ${{ vars.SYMBOL || 'SPY' }}
+          RISK_PCT: ${{ vars.RISK_PCT || '0.01' }}
+        run: node bot/orb-bot.mjs
