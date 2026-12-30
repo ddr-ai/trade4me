@@ -15,17 +15,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Deploy Worker with the Alpaca paper keys as Worker secrets
+      - name: Deploy Worker and copy secrets in (values never printed)
         working-directory: worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          APCA_LIVE_KEY_ID: ${{ secrets.APCA_LIVE_KEY_ID }}
+          APCA_LIVE_SECRET_KEY: ${{ secrets.APCA_LIVE_SECRET_KEY }}
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+          ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::Add the CLOUDFLARE_API_TOKEN repo secret first"; exit 1; fi
           npx --yes wrangler@4 deploy
-          printf '%s' "$APCA_API_KEY_ID" | npx --yes wrangler@4 secret put APCA_API_KEY_ID
-          printf '%s' "$APCA_API_SECRET_KEY" | npx --yes wrangler@4 secret put APCA_API_SECRET_KEY
-          if [ -n "$GH_DISPATCH_TOKEN" ]; then printf '%s' "$GH_DISPATCH_TOKEN" | npx --yes wrangler@4 secret put GH_DISPATCH_TOKEN; fi
+          put() { if [ -n "${!1}" ]; then printf '%s' "${!1}" | npx --yes wrangler@4 secret put "$1"; fi; }
+          for s in APCA_API_KEY_ID APCA_API_SECRET_KEY APCA_LIVE_KEY_ID APCA_LIVE_SECRET_KEY GH_DISPATCH_TOKEN ALPHAVANTAGE_API_KEY; do put $s; done

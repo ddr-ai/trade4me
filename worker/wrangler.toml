@@ -5,5 +5,9 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGIN = "https://ddr-ai.github.io"
 
+[[kv_namespaces]]
+binding = "STATE"
+id = "ff7897d15b124d7386c1557762c7d779"
+
 [triggers]
 crons = ["*/5 13-21 * * 1-5"]

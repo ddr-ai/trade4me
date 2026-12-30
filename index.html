@@ -6,15 +6,16 @@
   <meta name="theme-color" content="#0b0f14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="PaperTrader" />
+  <meta name="apple-mobile-web-app-title" content="DadoTrader" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="styles.css" />
-  <title>Paper Trader</title>
+  <title>DadoTrader</title>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
+      <span class="logo">Dado<b>Trader</b></span>
       <input id="symbol" class="symbol" value="SPY" maxlength="8" autocomplete="off" spellcheck="false" aria-label="Symbol" />
       <div class="quote">
         <span id="last">--</span>
@@ -22,6 +23,7 @@
       </div>
     </div>
     <div class="status">
+      <button id="modeBtn" class="pill mode" title="Switch Paper / Live">Paper</button>
       <span id="market" class="pill">--</span>
       <span id="live" class="dot" title="Live feed"></span>
       <button id="settingsBtn" class="icon" aria-label="Settings">⚙︎</button>
@@ -45,7 +47,7 @@
         <span class="lg ema50">EMA 50</span>
         <span class="lg bb">Bollinger 20,2</span>
         <span class="lg vol">Volume</span>
-        <span class="lg or">Opening range</span>
+        <span class="lg or">Noise band</span>
       </div>
       <div id="chart" class="chart"></div>
       <div class="subhead"><span>Volatility · ATR 14</span><span id="atrVal" class="muted">--</span></div>
@@ -62,12 +64,15 @@
       </div>
 
       <div class="panel">
-        <div class="panel-h">Bot · Opening Range Breakout · live</div>
+        <div class="panel-h">Bot · Noise-band momentum · SPY + QQQ</div>
         <div class="strategy" id="strategy">
-          Range: first 15 min (9:30–9:45 ET). Entry window 9:45–11:30 ET. Stop at range midpoint, target 2× risk. Flat by 3:50 PM ET. Mon–Fri.
+          Every 30 min (10:00–3:30 ET): long above the day's upper noise band, short below the lower band, out at the band or VWAP. Max 1× equity, no leverage, no options. Flat by 3:50 PM ET. Mon–Fri.
         </div>
-        <div class="or-now" id="orNow">Today's range: --</div>
         <div class="analysis" id="analysis"><div class="muted">Analyzing…</div></div>
+        <div class="safety">
+          <div id="botState" class="muted">Bot state: --</div>
+          <div class="row"><button id="killBtn" class="danger">Kill switch</button><button id="armBtn" class="ghost hide">Resume bot</button></div>
+        </div>
       </div>
 
       <div class="panel">
@@ -78,21 +83,30 @@
         <div class="trades" id="openView"><div class="muted pad">Loading…</div></div>
         <div class="trades hide" id="trades"><div class="muted pad">No trades yet.</div></div>
       </div>
+      <div class="panel">
+        <div class="panel-h">Backtest · 2016–2026 · real data</div>
+        <div id="backtest" class="bt"><div class="muted pad">Loading…</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-h">News sentiment · Alpha Vantage</div>
+        <div id="news" class="news"><div class="muted pad">Loading…</div></div>
+      </div>
     </aside>
   </main>
 
   <dialog id="settings">
     <form method="dialog" class="settings">
-      <h2>Connection</h2>
-      <p class="muted">Best: paste your proxy URL. The keys stay in the Cloudflare Worker, never on this phone.</p>
-      <label>Proxy URL<input id="proxyUrl" autocomplete="off" spellcheck="false" placeholder="https://trade4me-proxy.….workers.dev" /></label>
-      <p class="muted">Or, without a proxy, your <b>paper</b> keys (stored only on this device):</p>
-      <label>API Key ID<input id="keyId" autocomplete="off" spellcheck="false" /></label>
-      <label>Secret Key<input id="secret" type="password" autocomplete="off" /></label>
+      <h2>Connect this device</h2>
+      <p class="muted">DadoTrader reads your accounts through your private proxy. Your Alpaca and Alpha Vantage keys stay there, never on this phone.</p>
+      <div id="pairState" class="muted">--</div>
+      <div id="pairCode" class="pair-code hide"></div>
       <div class="row">
-        <button value="cancel" class="ghost">Cancel</button>
-        <button id="saveKeys" value="save" class="primary">Save</button>
+        <button value="cancel" class="ghost">Close</button>
+        <button id="pairBtn" type="button" class="primary">Pair this device</button>
       </div>
+      <p class="muted small">Tap Pair, then send the 6-digit code to Hark. It expires in 15 minutes.</p>
+      <button id="unpairBtn" type="button" class="ghost small">Forget this device</button>
     </form>
   </dialog>
 

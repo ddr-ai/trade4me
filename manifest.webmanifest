@@ -1,7 +1,7 @@
 {
-  "name": "Paper Trader",
-  "short_name": "PaperTrader",
-  "description": "Live paper-trading dashboard and opening-range breakout bot on Alpaca.",
+  "name": "DadoTrader",
+  "short_name": "DadoTrader",
+  "description": "DadoTrader: live chart, paper and live Alpaca accounts, and an intraday momentum bot.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

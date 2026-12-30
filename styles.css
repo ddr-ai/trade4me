@@ -100,3 +100,23 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 @media (max-height: 500px) and (orientation: landscape) and (max-width: 819px) {
   .chart { height: 70vh; }
 }
+
+.logo { font-weight: 700; letter-spacing: .01em; margin-right: 8px; white-space: nowrap; }
+.logo b { color: var(--accent); }
+.pill.mode { cursor: pointer; color: var(--text); }
+.pill.mode.live { color: #fff; background: #b3261e; border-color: #b3261e; }
+.safety { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.safety .row { display: flex; gap: 8px; }
+button.danger { background: #b3261e; color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 650; cursor: pointer; }
+.bt { padding: 10px 12px; display: grid; gap: 10px; font-size: 13px; }
+.bt table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bt th, .bt td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.bt th:first-child, .bt td:first-child { text-align: left; color: var(--muted); }
+.bt .verdict { font-weight: 600; }
+.bt .curve { height: 160px; }
+.news { padding: 6px 12px 10px; display: grid; gap: 8px; font-size: 13px; }
+.news a { color: var(--text); text-decoration: none; }
+.news .src { color: var(--muted); font-size: 11px; }
+.pair-code { font-size: 34px; font-weight: 700; letter-spacing: .2em; text-align: center; padding: 8px 0; }
+.small { font-size: 12px; }
+.hide { display: none !important; }
