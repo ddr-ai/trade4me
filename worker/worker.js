@@ -158,6 +158,11 @@ export default {
         await env.STATE.put("dev:" + (await sha256(token)), JSON.stringify({ name: url.searchParams.get("name") || "device", created: Date.now() }));
         return json({ token }, 200, h);
       }
+      if (p === "/admin/avtest") {
+        const r = await fetch("https://www.alphavantage.co/query?function=RSI&symbol=SPY&interval=daily&time_period=14&series_type=close&apikey=" + encodeURIComponent(env.ALPHAVANTAGE_API_KEY || ""));
+        const t = await r.text();
+        return json({ status: r.status, keyLen: (env.ALPHAVANTAGE_API_KEY || "").length, head: t.slice(0, 300).split(env.ALPHAVANTAGE_API_KEY || "@@none@@").join("***") }, 200, h);
+      }
       if (p === "/admin/devices") {
         const list = await env.STATE.list({ prefix: "dev:" }); const out = [];
         for (const k of list.keys) { const r = await env.STATE.get(k.name, "json"); out.push({ id: k.name.slice(4, 16), ...r }); }
