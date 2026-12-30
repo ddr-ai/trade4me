@@ -1,5 +1,5 @@
 // App-shell cache only. Market data and orders always go to the network.
-const CACHE = "paper-trader-v2";
+const CACHE = "paper-trader-v3";
 const SHELL = [
   "./", "./index.html", "./styles.css", "./app.js",
   "./vendor/lightweight-charts.js", "./manifest.webmanifest",

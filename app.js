@@ -4,6 +4,9 @@
   const TRADE = "https://paper-api.alpaca.markets";
   const DATA = "https://data.alpaca.markets";
   const WS = "wss://stream.data.alpaca.markets/v2/iex";
+  // How far back to load per timeframe (keeps 1-minute history light on a phone).
+  const LOOKBACK_DAYS = { "1Min": 7, "5Min": 45, "15Min": 120, "30Min": 240, "1Hour": 365, "4Hour": 730, "1Day": 1825 };
+  const TF_LABEL = { "1Min": "1-minute", "5Min": "5-minute", "15Min": "15-minute", "30Min": "30-minute", "1Hour": "1-hour", "4Hour": "4-hour", "1Day": "daily" };
   const TF_SEC = { "1Min": 60, "5Min": 300, "15Min": 900, "30Min": 1800, "1Hour": 3600, "4Hour": 14400, "1Day": 86400 };
   const $ = (id) => document.getElementById(id);
 
@@ -12,7 +15,7 @@
     tf: localStorage.getItem("pt.tf") || "5Min",
     bars: [],          // {time, open, high, low, close, volume} (time = ET wall-clock seconds)
     ema20: [], ema50: [], atr: [], tr: [],
-    fills: [], trades: [],
+    fills: [], trades: [], positions: [], openOrders: [], lastPx: null, loading: true,
     ws: null, wsRetry: 0, loadToken: 0,
   };
 
@@ -119,7 +122,8 @@
   }
   const volPoint = (b) => ({ time: b.time, value: b.volume, color: b.close >= b.open ? "rgba(38,166,154,.45)" : "rgba(239,83,80,.45)" });
 
-  function renderAll() {
+  function renderAll(keepRange) {
+    const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
     const b = state.bars;
     candles.setData(b);
     volume.setData(b.map(volPoint));
@@ -130,7 +134,8 @@
     bbU.setData(U); bbL.setData(L);
     atrS.setData(b.map((x, i) => (state.atr[i] == null ? { time: x.time } : { time: x.time, value: state.atr[i] })));
     const n = b.length;
-    if (n) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 5 });
+    if (range) chart.timeScale().setVisibleLogicalRange(range);
+    else if (n) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 5 });
     updateAtrLabel();
     applyMarkers();
   }
@@ -154,9 +159,10 @@
   // ---------- history ----------
   async function loadHistory() {
     const token = ++state.loadToken;
+    state.loading = true;
     $("loading").classList.remove("hide");
-    $("loading").textContent = "Loading a year of candles…";
-    const start = new Date(Date.now() - 365 * 86400 * 1000).toISOString();
+    $("loading").textContent = `Loading ${TF_LABEL[state.tf]} candles…`;
+    const start = new Date(Date.now() - LOOKBACK_DAYS[state.tf] * 86400 * 1000).toISOString();
     const out = [];
     let page = null, pages = 0;
     try {
@@ -166,7 +172,7 @@
         const r = await api(DATA, `/v2/stocks/${state.symbol}/bars?${q}`);
         if (token !== state.loadToken) return;
         for (const b of r.bars || []) {
-          out.push({ time: toChartTime(parseTs(b.t)), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
+          out.push(toBar(b));
         }
         page = r.next_page_token; pages++;
         $("loading").textContent = `Loading candles… ${out.length.toLocaleString()}`;
@@ -180,8 +186,40 @@
     state.bars = out.filter((b, i) => i === 0 || b.time !== out[i - 1].time);
     computeAll();
     renderAll();
+    state.loading = false;
     $("loading").classList.add("hide");
     loadOpeningRange();
+  }
+  const toBar = (b) => { const u = parseTs(b.t); return { time: toChartTime(u), u, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v }; };
+
+  // Every 15 s, pull the latest bars at the selected timeframe and merge them in.
+  // Keeps the chart right even when the stream is quiet, drops, or the phone slept.
+  async function pollBars() {
+    if (state.loading || !ready() || document.hidden || !state.bars.length) return;
+    const token = state.loadToken, tf = state.tf, P = TF_SEC[tf];
+    const last = state.bars.at(-1);
+    const start = new Date((last.u - 3 * P) * 1000).toISOString();
+    try {
+      const r = await api(DATA, `/v2/stocks/${state.symbol}/bars?${new URLSearchParams({ timeframe: tf, start, limit: "1000", feed: "iex", adjustment: "split", sort: "asc" })}`);
+      if (token !== state.loadToken || tf !== state.tf) return;
+      let full = false;
+      for (const raw of r.bars || []) {
+        const nb = toBar(raw), b = state.bars, end = b.at(-1);
+        if (nb.time > end.time) {
+          b.push(nb); state.ema20.push(0); state.ema50.push(0); state.tr.push(0); state.atr.push(null);
+          if (!full) renderLast();
+        } else {
+          let i = b.length - 1; while (i > 0 && b[i].time > nb.time) i--;
+          if (b[i].time !== nb.time) continue;
+          const isLast = i === b.length - 1;
+          // The live candle may already hold newer stream ticks than REST: keep its close, widen its range.
+          if (isLast) { nb.high = Math.max(nb.high, b[i].high); nb.low = Math.min(nb.low, b[i].low); nb.close = b[i].close; nb.volume = Math.max(nb.volume, b[i].volume); }
+          b[i] = nb;
+          if (isLast && !full) renderLast(); else full = true;
+        }
+      }
+      if (full) { computeAll(); renderAll(true); }
+    } catch (e) { console.warn("poll", e); }
   }
 
   // ---------- live stream ----------
@@ -210,18 +248,21 @@
 
   function onTrade(price, size, utcSec) {
     $("last").textContent = price.toFixed(2);
+    state.lastPx = price;
+    scheduleOpen();
     const b = state.bars;
-    if (!b.length) return;
+    if (!b.length || state.loading) return;
     const t = toChartTime(utcSec), P = TF_SEC[state.tf], last = b[b.length - 1];
     let bucket;
     if (state.tf === "1Day") bucket = Math.floor(t / 86400) * 86400;
+    else if (P <= 3600) bucket = Math.floor(t / P) * P; // NY wall-clock aligned, like Alpaca's bars
     else bucket = t >= last.time ? last.time + Math.floor((t - last.time) / P) * P : -1;
     if (bucket < last.time) return; // late print
     if (bucket === last.time) {
       last.high = Math.max(last.high, price); last.low = Math.min(last.low, price);
       last.close = price; last.volume += size;
     } else {
-      b.push({ time: bucket, open: price, high: price, low: price, close: price, volume: size });
+      b.push({ time: bucket, u: utcSec - (t - bucket), open: price, high: price, low: price, close: price, volume: size });
       state.ema20.push(0); state.ema50.push(0); state.tr.push(0); state.atr.push(null);
     }
     scheduleRender();
@@ -252,15 +293,14 @@
   async function refreshAccount() {
     if (!ready()) return;
     try {
-      const [acct, positions, clock] = await Promise.all([api(TRADE, "/v2/account"), api(TRADE, "/v2/positions"), api(TRADE, "/v2/clock")]);
+      const [acct, positions, clock, open] = await Promise.all([api(TRADE, "/v2/account"), api(TRADE, "/v2/positions"), api(TRADE, "/v2/clock"), api(TRADE, "/v2/orders?status=open&nested=true&limit=100")]);
+      state.acct = acct; state.positions = positions; state.openOrders = open;
+      renderOpen();
       const eq = +acct.equity, pl = eq - +acct.last_equity;
       $("equity").textContent = money(eq);
       $("pl").textContent = (pl >= 0 ? "+" : "") + money(pl);
       $("pl").className = "v " + (pl >= 0 ? "up" : "down");
       $("bp").textContent = money(+acct.buying_power);
-      const p = positions.find((x) => x.symbol === state.symbol);
-      $("pos").textContent = p ? `${p.side === "long" ? "" : "-"}${Math.abs(+p.qty)} @ ${(+p.avg_entry_price).toFixed(2)}` : "Flat";
-      $("pos").className = "v " + (p ? (+p.unrealized_pl >= 0 ? "up" : "down") : "");
       $("market").textContent = clock.is_open ? "Market open" : "Closed";
       $("market").classList.toggle("open", clock.is_open);
     } catch (e) { console.warn(e); }
@@ -328,14 +368,14 @@
       if (et != null) mk.push({
         time: et, position: tr.dir === "long" ? "belowBar" : "aboveBar",
         color: tr.dir === "long" ? "#26a69a" : "#ef5350", shape: tr.dir === "long" ? "arrowUp" : "arrowDown",
-        text: `${tr.dir === "long" ? "BUY" : "SHORT"} ${tr.qty} @ ${tr.entryPx.toFixed(2)}`,
+        text: `${tr.dir === "long" ? "Buy" : "Short"} ${tr.entryPx.toFixed(2)}`,
       });
       if (tr.exitT && !tr.open) {
         const xt = barTimeFor(tr.exitT);
         if (xt != null) mk.push({
           time: xt, position: tr.dir === "long" ? "aboveBar" : "belowBar",
           color: tr.pnl >= 0 ? "#4f8cff" : "#ff9f43", shape: "circle",
-          text: `EXIT ${tr.exitPx.toFixed(2)} (${tr.pnl >= 0 ? "+" : ""}${money(tr.pnl)})`,
+          text: `${tr.pnl >= 0 ? "+" : "-"}$${Math.abs(tr.pnl).toFixed(0)}`,
         });
       }
     }
@@ -344,11 +384,11 @@
   }
 
   function renderTrades() {
-    const list = [...state.trades].reverse();
-    $("tradeCount").textContent = list.length ? `· ${list.length}` : "";
     const closed = state.trades.filter((t) => !t.open);
+    const list = [...closed].reverse();
+    $("tradeCount").textContent = list.length ? list.length : "";
     const wins = closed.filter((t) => t.pnl > 0).length, total = closed.reduce((s, t) => s + t.pnl, 0);
-    if (!list.length) { $("trades").innerHTML = '<div class="muted pad">No trades yet. The bot trades 9:45–11:30 AM ET on market days.</div>'; return; }
+    if (!list.length) { $("trades").innerHTML = '<div class="muted pad">No closed trades yet. The bot trades 9:45–11:30 AM ET on market days.</div>'; return; }
     const head = `<div class="trade"><span></span><span class="muted">Win rate ${closed.length ? Math.round((wins / closed.length) * 100) : 0}% · ${closed.length} closed</span><span class="pnl ${total >= 0 ? "up" : "down"}">${total >= 0 ? "+" : ""}${money(total)}</span></div>`;
     $("trades").innerHTML = head + list.map((t, i) => {
       const inT = fmtTime(toChartTime(t.entryT)), outT = t.open ? "open" : fmtTime(toChartTime(t.exitT));
@@ -359,6 +399,58 @@
         ${pnl}</div>`;
     }).join("");
   }
+
+  // ---------- current trades: open positions + open orders, live P&L ----------
+  let openRaf = 0;
+  const scheduleOpen = () => { if (!openRaf) openRaf = requestAnimationFrame(() => { openRaf = 0; renderOpen(); }); };
+  const sgn = (n) => (n >= 0 ? "+" : "");
+  function livePos(p) {
+    const qty = +p.qty, avg = +p.avg_entry_price;
+    const mark = p.symbol === state.symbol && state.lastPx ? state.lastPx : +p.current_price;
+    const upl = qty * (mark - avg), pct = (mark / avg - 1) * 100 * Math.sign(qty);
+    return { qty, avg, mark, upl, pct };
+  }
+  function renderOpen() {
+    const pos = state.positions || [], ords = [];
+    const flat = (o) => { if (["new", "accepted", "held", "pending_new", "partially_filled", "accepted_for_bidding"].includes(o.status)) ords.push(o); (o.legs || []).forEach(flat); };
+    (state.openOrders || []).forEach(flat);
+    $("openCount").textContent = pos.length + ords.length || "";
+    // Position card follows the selected symbol, live.
+    const cur = pos.find((x) => x.symbol === state.symbol);
+    if (cur) { const L = livePos(cur); $("pos").textContent = `${L.qty} @ ${L.avg.toFixed(2)}`; $("pos").className = "v " + (L.upl >= 0 ? "up" : "down"); }
+    else { $("pos").textContent = "Flat"; $("pos").className = "v"; }
+    if (!pos.length && !ords.length) { $("openView").innerHTML = '<div class="muted pad">No open positions or orders. The bot is flat.</div>'; return; }
+    let total = 0;
+    const pRows = pos.map((p) => {
+      const L = livePos(p); total += L.upl; const dir = L.qty > 0 ? "long" : "short";
+      return `<div class="trade clickable" data-sym="${p.symbol}">
+        <span class="side-tag ${dir}">${dir.toUpperCase()}</span>
+        <span>${p.symbol} · ${Math.abs(L.qty)} @ ${L.avg.toFixed(2)}<div class="times">Mark ${L.mark.toFixed(2)} · ${sgn(L.pct)}${L.pct.toFixed(2)}%</div></span>
+        <span class="pnl ${L.upl >= 0 ? "up" : "down"}">${sgn(L.upl)}${money(L.upl)}</span></div>`;
+    }).join("");
+    const oRows = ords.map((o) => {
+      const px = o.limit_price ? `limit ${(+o.limit_price).toFixed(2)}` : o.stop_price ? `stop ${(+o.stop_price).toFixed(2)}` : o.type;
+      const role = o.type === "limit" && o.order_class === "bracket" ? "Target" : o.type === "stop" ? "Stop" : "Order";
+      return `<div class="trade">
+        <span class="side-tag ${o.side === "buy" ? "long" : "short"}">${o.side.toUpperCase()}</span>
+        <span>${o.symbol} · ${+o.qty - +o.filled_qty} ${px}<div class="times">${role} · ${o.status.replace("_", " ")} · ${fmtTime(toChartTime(parseTs(o.submitted_at || o.created_at)))} ET</div></span>
+        <span class="pnl muted">${o.time_in_force.toUpperCase()}</span></div>`;
+    }).join("");
+    $("openView").innerHTML =
+      (pos.length ? `<div class="trade"><span></span><span class="muted">Unrealized · live</span><span class="pnl ${total >= 0 ? "up" : "down"}">${sgn(total)}${money(total)}</span></div>` + pRows : "") +
+      (ords.length ? `<div class="sub-h">Open orders</div>` + oRows : "");
+  }
+
+  $("tradeTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-tab]"); if (!b) return;
+    document.querySelectorAll("#tradeTabs button").forEach((x) => x.classList.toggle("on", x === b));
+    $("openView").classList.toggle("hide", b.dataset.tab !== "open");
+    $("trades").classList.toggle("hide", b.dataset.tab !== "history");
+  });
+  $("openView").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-sym]"); if (!row || row.dataset.sym === state.symbol) return;
+    $("symbol").value = row.dataset.sym; $("symbol").dispatchEvent(new Event("change"));
+  });
 
   $("trades").addEventListener("click", (e) => {
     const row = e.target.closest("[data-t]"); if (!row) return;
@@ -378,7 +470,7 @@
   $("symbol").value = state.symbol;
   $("symbol").addEventListener("change", () => {
     const s = $("symbol").value.trim().toUpperCase(); if (!s) return;
-    state.symbol = s; localStorage.setItem("pt.symbol", s);
+    state.symbol = s; state.lastPx = null; localStorage.setItem("pt.symbol", s);
     loadHistory(); connectWs(); refreshAll();
   });
 
@@ -396,10 +488,11 @@
   document.querySelectorAll("#tfs button").forEach((b) => b.classList.toggle("on", b.dataset.tf === state.tf));
   if (!ready()) { $("loading").textContent = "Add your proxy URL or paper keys in ⚙︎ settings."; setTimeout(() => $("settingsBtn").click(), 400); }
   else { loadHistory(); connectWs(); refreshAll(); }
-  setInterval(refreshAccount, 15000);
-  setInterval(refreshSnapshot, 30000);
-  setInterval(() => { refreshTrades(); loadOpeningRange(); }, 60000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshAll(); if (!state.ws || state.ws.readyState > 1) connectWs(); } });
+  setInterval(() => { if (!document.hidden) refreshAccount(); }, 5000);
+  setInterval(() => { if (!document.hidden) refreshSnapshot(); }, 30000);
+  setInterval(pollBars, 15000);
+  setInterval(() => { if (!document.hidden) { refreshTrades(); loadOpeningRange(); } }, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshAll(); pollBars(); if (!state.ws || state.ws.readyState > 1) connectWs(); } });
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

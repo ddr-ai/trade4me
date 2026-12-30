@@ -50,7 +50,7 @@
       <div id="chart" class="chart"></div>
       <div class="subhead"><span>Volatility · ATR 14</span><span id="atrVal" class="muted">--</span></div>
       <div id="atr" class="atr"></div>
-      <div id="loading" class="loading">Loading a year of candles…</div>
+      <div id="loading" class="loading">Loading candles…</div>
     </section>
 
     <aside class="side">
@@ -70,8 +70,12 @@
       </div>
 
       <div class="panel">
-        <div class="panel-h">Trades <span class="muted" id="tradeCount"></span></div>
-        <div class="trades" id="trades"><div class="muted pad">No trades yet.</div></div>
+        <div class="tabs" id="tradeTabs">
+          <button data-tab="open" class="on">Open <span class="count" id="openCount"></span></button>
+          <button data-tab="history">History <span class="count" id="tradeCount"></span></button>
+        </div>
+        <div class="trades" id="openView"><div class="muted pad">Loading…</div></div>
+        <div class="trades hide" id="trades"><div class="muted pad">No trades yet.</div></div>
       </div>
     </aside>
   </main>

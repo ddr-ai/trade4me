@@ -75,6 +75,13 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .primary { background: var(--accent); border: 0; border-radius: 8px; padding: 9px 16px; color: #fff; font-weight: 600; }
 .ghost { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 9px 16px; }
 
+.hide { display: none !important; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; background: none; border: 0; padding: 11px 12px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.tabs .count { font-weight: 500; color: var(--muted); margin-left: 2px; }
+.sub-h { padding: 8px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--line); background: rgba(255,255,255,.02); }
+
 /* Tablet & landscape: chart left, panels right */
 @media (min-width: 820px) {
   .layout { grid-template-columns: minmax(0, 1fr) 340px; height: calc(100vh - 104px - var(--safe-t)); }
