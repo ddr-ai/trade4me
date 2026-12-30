@@ -208,7 +208,7 @@ async function main() {
   } else log(`[live] off: ${gate.why.join("; ")}`);
 }
 
-export { signal, desired, barIdx };
+export { signal, desired, barIdx, sessions };
 if (!env.DT_TEST) main().catch((e) => { log(`ERROR ${e.message}`); process.exitCode = 1; }).finally(() => {
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, "```\n" + summary.join("\n") + "\n```\n");
 });
