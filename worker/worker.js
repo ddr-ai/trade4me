@@ -73,13 +73,19 @@ async function alphaVantage(env, params, ttlSec) {
   await env.STATE.put(key, JSON.stringify({ at: Date.now(), body }));
   return body;
 }
-function slimNews(b) {
-  const feed = (b.feed || []).slice(0, 8).map((x) => ({
-    title: x.title, url: x.url, source: x.source, time: x.time_published,
-    sentiment: x.overall_sentiment_label, score: Number(x.overall_sentiment_score),
-  }));
-  const avg = feed.length ? feed.reduce((s, x) => s + x.score, 0) / feed.length : null;
-  return { avg, feed, note: b.note };
+async function marketContext(env) {
+  // Free-tier Alpha Vantage only (news sentiment is premium): daily RSI 14 for SPY and QQQ, and the most active US tickers.
+  // Cached 6 h each, so at most ~12 calls a day against the 25/day limit.
+  const out = { rsi: {}, active: [] };
+  for (const sym of ["SPY", "QQQ"]) {
+    const r = await alphaVantage(env, { function: "RSI", symbol: sym, interval: "daily", time_period: "14", series_type: "close" }, 6 * 3600);
+    const ta = r["Technical Analysis: RSI"]; const day = ta && Object.keys(ta).sort().pop();
+    if (day) out.rsi[sym] = { date: day, value: Number(ta[day].RSI) };
+  }
+  const m = await alphaVantage(env, { function: "TOP_GAINERS_LOSERS" }, 6 * 3600);
+  out.active = (m.most_actively_traded || []).slice(0, 5).map((x) => ({ ticker: x.ticker, price: Number(x.price), change: x.change_percentage }));
+  out.asOf = m.last_updated || null;
+  return out;
 }
 
 // ---- cron: dispatch the bot every 5 min in market hours unless the kill switch is on ----
@@ -176,10 +182,7 @@ export default {
       const killed = await env.STATE.get("killed", "json");
       return json({ killed: !!killed, killedAt: killed?.at || null, liveConfigured: liveReady(env) }, 200, h);
     }
-    if (p === "/av/news") {
-      const t = (url.searchParams.get("tickers") || "SPY,QQQ").toUpperCase().replace(/[^A-Z,.]/g, "").slice(0, 40);
-      return json(slimNews(await alphaVantage(env, { function: "NEWS_SENTIMENT", tickers: t, limit: "50", sort: "LATEST" }, 3 * 3600)), 200, h);
-    }
+    if (p === "/av/context") return json(await marketContext(env), 200, h);
 
     if (req.method !== "GET") return new Response("read-only", { status: 405, headers: h });
     if (p === "/stream") return stream(req, env);

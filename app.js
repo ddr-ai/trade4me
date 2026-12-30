@@ -536,16 +536,16 @@
     } catch (e) { $("backtest").innerHTML = `<div class="muted pad">Backtest unavailable: ${e.message}</div>`; }
   }
 
-  // ---------- news sentiment (Alpha Vantage, cached by the proxy) ----------
+  // ---------- market context (Alpha Vantage free tier, cached by the proxy) ----------
   async function loadNews() {
     if (!ready()) return;
     try {
-      const n = await req("/av/news?tickers=SPY,QQQ");
-      if (!n.feed?.length) { $("news").innerHTML = `<div class="muted pad">${n.note || "No news right now."}</div>`; return; }
-      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-      $("news").innerHTML = `<div class="muted">Average sentiment ${n.avg >= 0 ? "+" : ""}${n.avg.toFixed(2)} (−1 bearish to +1 bullish). Info only; the bot doesn't trade on it.</div>` +
-        n.feed.slice(0, 5).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}<div class="src">${esc(x.source)} · ${esc(x.sentiment)}</div></a>`).join("");
-    } catch (e) { $("news").innerHTML = `<div class="muted pad">News unavailable.</div>`; }
+      const n = await req("/av/context");
+      const rsi = Object.entries(n.rsi || {}).map(([s, r]) => `<span class="muted">${s} RSI 14 (daily)</span><span>${r.value.toFixed(1)} ${r.value >= 70 ? "· overbought" : r.value <= 30 ? "· oversold" : ""}<span class="muted"> · ${r.date}</span></span>`).join("");
+      const act = (n.active || []).map((x) => `${x.ticker} ${x.change}`).join(" · ");
+      $("news").innerHTML = (rsi ? `<div class="an-grid">${rsi}</div>` : "") + (act ? `<div><span class="muted">Most active:</span> ${act}</div>` : "") +
+        `<div class="muted small">Context only; the bot trades on Alpaca 5-minute bars.</div>`;
+    } catch (e) { $("news").innerHTML = `<div class="muted pad">Market context unavailable.</div>`; }
   }
 
   function renderOpen() {
