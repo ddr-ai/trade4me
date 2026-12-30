@@ -21,7 +21,9 @@
 
   // ---------- keys ----------
   // A proxy URL (Cloudflare Worker that holds the keys) wins over keys on the device.
-  const proxy = () => (localStorage.getItem("pt.proxy") || "").replace(/\/+$/, "");
+  // Built-in read-only proxy, so the app works the first time it opens (on any device, Home Screen app included).
+  const DEFAULT_PROXY = "https://trade4me-proxy.ddr-ai.workers.dev";
+  const proxy = () => (localStorage.getItem("pt.proxy") || (localStorage.getItem("pt.keyId") ? "" : DEFAULT_PROXY)).replace(/\/+$/, "");
   const keys = () => ({ id: localStorage.getItem("pt.keyId") || "", secret: localStorage.getItem("pt.secret") || "" });
   const ready = () => !!(proxy() || keys().id);
   const hdrs = () => ({ "APCA-API-KEY-ID": keys().id, "APCA-API-SECRET-KEY": keys().secret });
@@ -278,9 +280,10 @@
       const start = nyLocalToUtcIso(d.y, d.m, d.d, 9, 30), end = nyLocalToUtcIso(d.y, d.m, d.d, 9, 45);
       const r = await api(DATA, `/v2/stocks/${state.symbol}/bars?timeframe=1Min&feed=iex&start=${start}&end=${end}&limit=100`);
       const bars = r.bars || [];
-      if (!bars.length) { $("orNow").textContent = "Today's range: forms 9:30–9:45 AM ET on market days."; return; }
+      if (!bars.length) { state.or = null; renderAnalysis(); $("orNow").textContent = "Today's range: forms 9:30–9:45 AM ET on market days."; return; }
       const hi = Math.max(...bars.map((b) => b.h)), lo = Math.min(...bars.map((b) => b.l));
       $("orNow").textContent = `Today's range: ${lo.toFixed(2)} – ${hi.toFixed(2)} · mid ${((hi + lo) / 2).toFixed(2)}`;
+      state.or = { hi, lo, day: d.ymd }; renderAnalysis();
       if (state.tf !== "1Day") {
         const o = { color: "#ff9f43", lineWidth: 1, lineStyle: LW.LineStyle.Dashed, axisLabelVisible: true };
         orLines.push(candles.createPriceLine({ ...o, price: hi, title: "OR high" }));
@@ -301,6 +304,7 @@
       $("pl").textContent = (pl >= 0 ? "+" : "") + money(pl);
       $("pl").className = "v " + (pl >= 0 ? "up" : "down");
       $("bp").textContent = money(+acct.buying_power);
+      state.clock = clock; renderAnalysis();
       $("market").textContent = clock.is_open ? "Market open" : "Closed";
       $("market").classList.toggle("open", clock.is_open);
     } catch (e) { console.warn(e); }
@@ -410,7 +414,43 @@
     const upl = qty * (mark - avg), pct = (mark / avg - 1) * 100 * Math.sign(qty);
     return { qty, avg, mark, upl, pct };
   }
+  // ---------- live bot analysis: what the ORB bot sees right now ----------
+  function renderAnalysis() {
+    const el = $("analysis"); if (!el) return;
+    const px = state.lastPx ?? state.bars.at(-1)?.close, or = state.or, clock = state.clock;
+    const now = Object.fromEntries(nyFmt.formatToParts(new Date()).map((x) => [x.type, +x.value]));
+    const min = now.hour * 60 + now.minute;
+    const n = state.ema20.length, trend = n ? (state.ema20[n - 1] > state.ema50[n - 1] ? "Up (EMA 20 over 50)" : "Down (EMA 20 under 50)") : "--";
+    const atr = state.atr.at(-1);
+    const pos = (state.positions || []).find((x) => x.symbol === state.symbol);
+    let status, detail = "";
+    if (state.symbol !== "SPY") status = "The bot trades SPY. Switch the symbol to SPY to follow it.";
+    else if (clock && !clock.is_open) status = "Market closed. The bot wakes at 9:25 AM ET on the next trading day.";
+    else if (pos) {
+      const L = livePos(pos), legs = [];
+      (state.openOrders || []).forEach((o) => [o, ...(o.legs || [])].forEach((x) => { if (x.symbol === "SPY" && ["new", "held", "accepted"].includes(x.status)) legs.push(x); }));
+      const stop = legs.find((x) => x.type === "stop"), tgt = legs.find((x) => x.type === "limit");
+      status = `In a ${L.qty > 0 ? "long" : "short"} of ${Math.abs(L.qty)} SPY from ${L.avg.toFixed(2)}.`;
+      detail = `${stop ? `Stop ${(+stop.stop_price).toFixed(2)}` : ""}${tgt ? ` · Target ${(+tgt.limit_price).toFixed(2)}` : ""} · Live ${L.upl >= 0 ? "+" : ""}${money(L.upl)}. Flat by 3:50 PM.`;
+    } else if (min < 9 * 60 + 45) status = "Building today's opening range (9:30–9:45 AM ET).";
+    else if (!or) status = "Waiting for today's opening range data.";
+    else if (min <= 11 * 60 + 30 && px) {
+      if (px > or.hi) status = `Breakout up: ${px.toFixed(2)} is above the range high ${or.hi.toFixed(2)}. Bot can go long on its next run.`;
+      else if (px < or.lo) status = `Breakout down: ${px.toFixed(2)} is below the range low ${or.lo.toFixed(2)}. Bot can short on its next run.`;
+      else status = `Watching for a breakout. Long above ${or.hi.toFixed(2)} (+${(or.hi - px).toFixed(2)}), short below ${or.lo.toFixed(2)} (-${(px - or.lo).toFixed(2)}).`;
+    } else {
+      const today = state.trades.filter((t) => !t.open && fmtTime(toChartTime(t.entryT)).startsWith(new Date().toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" })));
+      const pl = today.reduce((a, t) => a + t.pnl, 0);
+      status = `Entry window closed (11:30 AM ET). ${today.length ? `Today: ${today.length} trade, ${pl >= 0 ? "+" : ""}${money(pl)}.` : "No trade today."}`;
+    }
+    el.innerHTML = `<div class="an-status">${status}</div>${detail ? `<div class="muted">${detail}</div>` : ""}
+      <div class="an-grid"><span class="muted">Price</span><span>${px ? px.toFixed(2) : "--"}</span>
+      <span class="muted">Trend (${TF_LABEL[state.tf]})</span><span>${trend}</span>
+      <span class="muted">ATR 14</span><span>${atr ? atr.toFixed(2) : "--"}</span></div>`;
+  }
+
   function renderOpen() {
+    renderAnalysis();
     const pos = state.positions || [], ords = [];
     const flat = (o) => { if (["new", "accepted", "held", "pending_new", "partially_filled", "accepted_for_bidding"].includes(o.status)) ords.push(o); (o.legs || []).forEach(flat); };
     (state.openOrders || []).forEach(flat);

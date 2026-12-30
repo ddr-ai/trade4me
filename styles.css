@@ -82,6 +82,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .tabs .count { font-weight: 500; color: var(--muted); margin-left: 2px; }
 .sub-h { padding: 8px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--line); background: rgba(255,255,255,.02); }
 
+.analysis { padding: 10px 12px; border-top: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.an-status { font-weight: 600; }
+.an-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+
 /* Tablet & landscape: chart left, panels right */
 @media (min-width: 820px) {
   .layout { grid-template-columns: minmax(0, 1fr) 340px; height: calc(100vh - 104px - var(--safe-t)); }
